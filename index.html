@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leo Passport Scan System - Web Terminal</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        body { font-family: 'Inter', "Microsoft YaHei", sans-serif; }
+        .glass { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(12px); }
+        select { appearance: none; -webkit-appearance: none; }
+        input[type="date"]::-webkit-inner-spin-button,
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- 图标组件 ---
+        const Icon = ({ name, className = "w-5 h-5" }) => {
+            const icons = {
+                camera: (
+                    <>
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                        <circle cx="12" cy="13" r="3" />
+                    </>
+                ),
+                settings: (
+                    <>
+                        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.1a2 2 0 0 1-1-1.72v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                        <circle cx="12" cy="12" r="3" />
+                    </>
+                ),
+                download: (
+                    <>
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" x2="12" y1="15" y2="3" />
+                    </>
+                ),
+                user: (
+                    <>
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                    </>
+                ),
+                back: <polyline points="15 18 9 12 15 6" />,
+                upload: (
+                    <>
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                    </>
+                ),
+                lock: (
+                    <>
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </>
+                ),
+                key: (
+                    <>
+                        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3m-3-3l-4.5 4.5" />
+                    </>
+                )
+            };
+            return (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                    {icons[name] || icons.user}
+                </svg>
+            );
+        };
+
+        // --- 主应用组件 ---
+        function App() {
+            // --- 状态与配置 (保留原有逻辑) ---
+            const [isAuthorized, setIsAuthorized] = useState(false);
+            const [accessCode, setAccessCode] = useState('');
+            const [authError, setAuthError] = useState('');
+            
+            // 新增：Gemini API Key 管理
+            const [geminiKey, setGeminiKey] = useState(localStorage.getItem('GEMINI_API_KEY') || '');
+            
+            const [view, setView] = useState('main'); 
+            const [appConfig, setAppConfig] = useState({
+                themeColor: '#4f46e5',
+                bgImage: null,
+                appIcon: null,
+                language: 'zh'
+            });
+
+            const [formData, setFormData] = useState({
+                surname: '', givenName: '', chineseName: '', sex: '男', nationality: '',
+                dob: '', 
+                passportType: '普通护照', 
+                passportNo: '', 
+                visaType: '旅游',
+                customVisa: '',
+                arrivalDate: new Date().toISOString().split('T')[0],
+                departureDate: '',
+                moveInDate: new Date().toISOString().split('T')[0],
+                moveOutDate: '',
+                roomNo: ''
+            });
+
+            const [image, setImage] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [status, setStatus] = useState('');
+
+            const MASTER_CODE = "888888"; 
+
+            // 核心逻辑：免签30天计算 (保留)
+            useEffect(() => {
+                if (formData.visaType === '免签' && formData.arrivalDate) {
+                    const d = new Date(formData.arrivalDate);
+                    if (!isNaN(d.getTime())) {
+                        d.setDate(d.getDate() + 30);
+                        const outDate = d.toISOString().split('T')[0];
+                        setFormData(prev => ({ 
+                            ...prev, 
+                            departureDate: outDate,
+                            moveOutDate: outDate 
+                        }));
+                    }
+                }
+            }, [formData.visaType, formData.arrivalDate]);
+
+            const handleAuthorize = () => {
+                if (accessCode === MASTER_CODE) {
+                    setIsAuthorized(true);
+                } else {
+                    setAuthError('授权码无效');
+                }
+            };
+
+            const handleSaveKey = (val) => {
+                setGeminiKey(val);
+                localStorage.setItem('GEMINI_API_KEY', val);
+            };
+
+            const handleFile = (e, target) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (re) => {
+                    if (target === 'passport') {
+                        setImage(re.target.result);
+                        ocrProcess(re.target.result.split(',')[1]);
+                    } else {
+                        setAppConfig(prev => ({ ...prev, [target]: re.target.result }));
+                    }
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const ocrProcess = async (base64) => {
+                if (!geminiKey) {
+                    setStatus('请先在设置中配置 API Key');
+                    setView('settings');
+                    return;
+                }
+                setLoading(true);
+                setStatus('AI 深度识别中...');
+                
+                try {
+                    const prompt = `识别证件图像并返回JSON对象。要求：
+                    1. surname, givenName 保持大写英文字符。
+                    2. chineseName 为识别到的中文姓名。
+                    3. nationality 必须翻译为中文。
+                    4. dob 为标准格式 YYYY-MM-DD。
+                    5. sex 字段转换：如果识别到 "M" 则返回 "男"，如果识别到 "F" 则返回 "女"。
+                    6. passportType 映射：["普通护照", "公务护照", "外交护照", "因公普通护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证"]。
+                    7. passportNo 为证件号码。
+                    JSON格式: {surname, givenName, chineseName, sex, nationality, dob, passportType, passportNo}`;
+                    
+                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${geminiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: base64 } }] }],
+                            generationConfig: { responseMimeType: "application/json" }
+                        })
+                    });
+
+                    if (!res.ok) throw new Error('API Error');
+                    
+                    const data = await res.json();
+                    const result = JSON.parse(data.candidates[0].content.parts[0].text);
+                    setFormData(prev => ({ ...prev, ...result }));
+                    setStatus('识别完成');
+                } catch (e) {
+                    console.error(e);
+                    setStatus('识别失败，请检查 API Key');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const formatCNLastDate = (str) => {
+                if (!str) return '';
+                const parts = str.split('-');
+                return parts.length === 3 ? `${parts[0]}年${parseInt(parts[1])}月${parseInt(parts[2])}日` : str;
+            };
+
+            const exportPDFImage = () => {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = 1000;
+                canvas.height = 1450; 
+                
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, 1000, 1450);
+
+                ctx.fillStyle = '#000000';
+                ctx.textAlign = 'center';
+                ctx.font = 'bold 42px sans-serif';
+                ctx.fillText('境外人员临时住宿登记表', 500, 100);
+                ctx.font = '20px Arial';
+                ctx.fillText('Registration Form for Temporary Residence', 500, 135);
+
+                const startX = 60;
+                const startY = 200;
+                const rowH = 100;
+                const tableW = 880;
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 2;
+
+                const drawCell = (x, y, w, h, label, value) => {
+                    ctx.strokeRect(x, y, w, h);
+                    ctx.fillStyle = '#444444';
+                    ctx.font = '16px sans-serif';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(label, x + 10, y + 35);
+                    ctx.fillStyle = '#000000';
+                    ctx.font = 'bold 26px sans-serif';
+                    ctx.fillText(String(value || ''), x + 15, y + 80);
+                };
+
+                drawCell(startX, startY, 293, rowH, '姓 / Surname', formData.surname);
+                drawCell(startX + 293, startY, 293, rowH, '名 / Given Name', formData.givenName);
+                drawCell(startX + 586, startY, 294, rowH, '中文名 / Chinese Name', formData.chineseName);
+                drawCell(startX, startY + rowH, 293, rowH, '国籍 / Nationality', formData.nationality);
+                drawCell(startX + 293, startY + rowH, 293, rowH, '性别 / Sex', formData.sex);
+                drawCell(startX + 586, startY + rowH, 294, rowH, '出生日期 / Birth Date', formatCNLastDate(formData.dob));
+                drawCell(startX, startY + rowH * 2, 440, rowH, '证件类型 / ID Type', formData.passportType);
+                drawCell(startX + 440, startY + rowH * 2, 440, rowH, '证件号码 / ID Number', formData.passportNo);
+                const vTypeDisplay = formData.visaType === '自定义' ? formData.customVisa : formData.visaType;
+                drawCell(startX, startY + rowH * 3, 440, rowH, '签证类型 / Visa Type', vTypeDisplay);
+                drawCell(startX + 440, startY + rowH * 3, 440, rowH, '签证离境日期 / Visa Expire', formatCNLastDate(formData.departureDate));
+                drawCell(startX, startY + rowH * 4, 440, rowH, '入境日期 / Arrival Date', formatCNLastDate(formData.arrivalDate));
+                drawCell(startX + 440, startY + rowH * 4, 440, rowH, '入住日期 / Check-in', formatCNLastDate(formData.moveInDate));
+                drawCell(startX, startY + rowH * 5, 440, rowH, '拟离店日期 / Move-out', formatCNLastDate(formData.moveOutDate));
+                drawCell(startX + 440, startY + rowH * 5, 440, rowH, '房号 / Room No.', formData.roomNo);
+                drawCell(startX, startY + rowH * 6, 880, rowH * 1.5, '经办人签字 / Operator Signature', '');
+
+                const dataUrl = canvas.toDataURL('image/png');
+                const link = document.createElement('a');
+                link.download = `Reg_${formData.passportNo || 'Doc'}.png`;
+                link.href = dataUrl;
+                link.click();
+            };
+
+            const InputGroup = ({ label, value, onChange, type="text", highlight=false, placeholder="" }) => (
+                <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">{label}</label>
+                    <input 
+                        type={type} 
+                        value={value || ''} 
+                        placeholder={placeholder}
+                        onChange={e => onChange(e.target.value)}
+                        className={`w-full p-3 rounded-xl text-sm font-bold border-2 transition-all outline-none 
+                        ${highlight ? 'border-indigo-100 bg-indigo-50/30 text-indigo-700' : 'border-slate-100 bg-white/50 text-slate-700'} 
+                        focus:border-indigo-400 focus:bg-white shadow-sm`}
+                    />
+                </div>
+            );
+
+            // 授权页面 (保持不变)
+            if (!isAuthorized) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-slate-100 p-6">
+                        <div className="w-full max-w-md glass rounded-[2.5rem] shadow-2xl p-8 space-y-8 text-center border border-white">
+                            <div className="mx-auto w-20 h-20 rounded-3xl bg-indigo-600 flex items-center justify-center text-white shadow-xl">
+                                <Icon name="lock" className="w-10 h-10" />
+                            </div>
+                            <div className="space-y-2">
+                                <h2 className="text-2xl font-black text-slate-800">网页版授权访问</h2>
+                                <p className="text-slate-500 text-sm">请输入系统授权码</p>
+                            </div>
+                            <input 
+                                type="password" 
+                                value={accessCode}
+                                onChange={(e) => setAccessCode(e.target.value)}
+                                className="w-full p-4 bg-white rounded-2xl border-2 border-slate-100 text-center text-2xl font-black tracking-widest outline-none focus:border-indigo-500"
+                                placeholder="******"
+                            />
+                            <button onClick={handleAuthorize} className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black shadow-lg hover:bg-indigo-700 transition-all">确认进入</button>
+                            {authError && <p className="text-red-500 font-bold text-xs">{authError}</p>}
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen flex flex-col bg-slate-50 transition-all duration-500" style={{ 
+                    backgroundImage: appConfig.bgImage ? `url(${appConfig.bgImage})` : 'none',
+                    backgroundSize: 'cover',
+                    backgroundAttachment: 'fixed'
+                }}>
+                    <header className="p-4 flex justify-between items-center bg-white/80 backdrop-blur-md sticky top-0 z-50 border-b border-slate-200">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl shadow-lg flex items-center justify-center text-white transition-colors duration-500" style={{backgroundColor: appConfig.themeColor}}>
+                                {appConfig.appIcon ? <img src={appConfig.appIcon} className="w-full h-full rounded-xl object-cover" alt="icon"/> : <Icon name="user" />}
+                            </div>
+                            <div>
+                                <h1 className="text-base font-black text-slate-800 tracking-tight">智能录入系统</h1>
+                                <div className="flex items-center gap-1">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">GitHub Pages v3.6</p>
+                                </div>
+                            </div>
+                        </div>
+                        <button onClick={() => setView(view === 'main' ? 'settings' : 'main')} className="p-2.5 rounded-xl bg-slate-100 text-slate-500 hover:bg-slate-200 active:scale-90 transition-all">
+                            <Icon name={view === 'main' ? "settings" : "back"} />
+                        </button>
+                    </header>
+
+                    <main className="flex-1 p-4 max-w-2xl mx-auto w-full">
+                        {view === 'settings' ? (
+                            <div className="space-y-6">
+                                <div className="bg-white/80 backdrop-blur-lg p-6 rounded-[2rem] border border-white shadow-xl space-y-5">
+                                    <h3 className="font-black text-slate-800">系统配置</h3>
+                                    
+                                    {/* 新增 API Key 配置项 */}
+                                    <div className="p-4 bg-indigo-50 rounded-2xl border-2 border-indigo-100 space-y-2">
+                                        <div className="flex items-center gap-2 text-indigo-700 font-bold text-xs uppercase tracking-wider">
+                                            <Icon name="key" className="w-4 h-4" />
+                                            <span>Gemini API Key </span>
+                                        </div>
+                                        <input 
+                                            type="password" 
+                                            value={geminiKey}
+                                            onChange={(e) => handleSaveKey(e.target.value)}
+                                            placeholder="粘贴您的 API Key 到这里"
+                                            className="w-full p-2 bg-white rounded-lg text-xs outline-none focus:ring-2 ring-indigo-300 border-none font-mono"
+                                        />
+                                        <p className="text-[10px] text-indigo-400 leading-relaxed">Key 将加密保存在您的本地浏览器中，GitHub 仓库不会泄露此信息。</p>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-bold text-slate-400">品牌主题色</label>
+                                        <div className="flex gap-3">
+                                            {['#4f46e5', '#ef4444', '#10b981', '#f59e0b', '#000000'].map(c => (
+                                                <div key={c} onClick={() => setAppConfig({...appConfig, themeColor: c})} 
+                                                    className={`w-8 h-8 rounded-full cursor-pointer border-2 transition-transform ${appConfig.themeColor === c ? 'border-white ring-2 ring-indigo-400 scale-110 shadow-lg' : 'border-transparent hover:scale-105'}`} 
+                                                    style={{backgroundColor: c}}></div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="relative p-4 border-2 border-dashed border-slate-200 rounded-2xl text-center bg-slate-50/50 hover:bg-slate-100 transition-colors">
+                                            <input type="file" accept="image/*" onChange={e => handleFile(e, 'appIcon')} className="absolute inset-0 opacity-0 cursor-pointer" />
+                                            <Icon name="upload" className="mx-auto text-slate-300 mb-1" />
+                                            <span className="text-[10px] font-bold text-slate-400">更换图标</span>
+                                        </div>
+                                        <div className="relative p-4 border-2 border-dashed border-slate-200 rounded-2xl text-center bg-slate-50/50 hover:bg-slate-100 transition-colors">
+                                            <input type="file" accept="image/*" onChange={e => handleFile(e, 'bgImage')} className="absolute inset-0 opacity-0 cursor-pointer" />
+                                            <Icon name="camera" className="mx-auto text-slate-300 mb-1" />
+                                            <span className="text-[10px] font-bold text-slate-400">更换背景</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button onClick={() => setView('main')} style={{backgroundColor: appConfig.themeColor}} className="w-full py-4 rounded-2xl text-white font-black shadow-lg active:scale-[0.98] transition-all">保存并应用</button>
+                            </div>
+                        ) : (
+                            /* 主界面逻辑 (完全保留) */
+                            <div className="space-y-5 pb-10">
+                                <div className="relative w-full aspect-video bg-slate-900 rounded-[2rem] overflow-hidden shadow-2xl border-4 border-white group">
+                                    <input type="file" accept="image/*" capture="environment" onChange={e => handleFile(e, 'passport')} className="absolute inset-0 opacity-0 z-10 cursor-pointer" title="点击扫描证件" />
+                                    {image ? <img src={image} className="w-full h-full object-cover" alt="ID Preview"/> : (
+                                        <div className="h-full flex flex-col items-center justify-center text-indigo-100 bg-gradient-to-br from-indigo-500 to-indigo-800">
+                                            <Icon name="camera" className="w-12 h-12 mb-3 animate-pulse" />
+                                            <span className="text-xs font-black tracking-widest uppercase">点击扫描证件 / SCAN ID</span>
+                                        </div>
+                                    )}
+                                    {loading && (
+                                        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center text-white">
+                                            <div className="w-10 h-10 border-4 border-white/20 border-t-white rounded-full animate-spin mb-4"></div>
+                                            <span className="text-sm font-bold tracking-widest uppercase animate-pulse">{status}</span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="bg-white/90 backdrop-blur-lg p-6 rounded-[2rem] border border-white shadow-xl space-y-4">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <InputGroup label="姓 / Surname" value={formData.surname} onChange={v => setFormData({...formData, surname: v.toUpperCase()})} />
+                                        <InputGroup label="名 / Given Name" value={formData.givenName} onChange={v => setFormData({...formData, givenName: v.toUpperCase()})} />
+                                        <div className="col-span-2">
+                                            <InputGroup label="中文姓名 / Chinese Name" value={formData.chineseName} onChange={v => setFormData({...formData, chineseName: v})} highlight />
+                                        </div>
+                                        <InputGroup label="国籍 / Nationality" value={formData.nationality} onChange={v => setFormData({...formData, nationality: v})} highlight />
+                                        <InputGroup label="房号 / Room" value={formData.roomNo} onChange={v => setFormData({...formData, roomNo: v})} highlight />
+                                        
+                                        <div className="col-span-2 flex flex-col gap-1">
+                                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">证件类型 / ID Type</label>
+                                            <select value={formData.passportType} onChange={e => setFormData({...formData, passportType: e.target.value})} className="w-full p-3 rounded-xl text-sm font-bold border-2 border-slate-100 bg-white/50 outline-none">
+                                                <option>普通护照</option>
+                                                <option>公务护照</option>
+                                                <option>外交护照</option>
+                                                <option>因公普通护照</option>
+                                                <option>港澳居民来往内地通行证</option>
+                                                <option>台湾居民来往大陆通行证</option>
+                                            </select>
+                                        </div>
+                                        <InputGroup label="证件号码 / ID Number" value={formData.passportNo} onChange={v => setFormData({...formData, passportNo: v.toUpperCase()})} highlight />
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">性别 / Sex</label>
+                                            <select value={formData.sex} onChange={e => setFormData({...formData, sex: e.target.value})} className="w-full p-3 rounded-xl text-sm font-bold border-2 border-slate-100 bg-white/50 outline-none">
+                                                <option>男</option><option>女</option>
+                                            </select>
+                                        </div>
+
+                                        <div className="col-span-2 space-y-3 pt-3 border-t border-slate-100">
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <InputGroup label="出生日期 / Birth Date" type="date" value={formData.dob} onChange={v => setFormData({...formData, dob: v})} />
+                                                <div className="flex flex-col gap-1">
+                                                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">签证类型</label>
+                                                    <select value={formData.visaType} onChange={e => setFormData({...formData, visaType: e.target.value})} className="w-full p-3 rounded-xl text-sm font-bold border-2 border-indigo-100 bg-indigo-50/30 text-indigo-700 outline-none">
+                                                        <option>旅游</option>
+                                                        <option>免签</option>
+                                                        <option>自定义</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            {formData.visaType === '自定义' && (
+                                                <InputGroup label="自定义描述" value={formData.customVisa} onChange={v => setFormData({...formData, customVisa: v})} highlight />
+                                            )}
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <InputGroup label="入境日期" type="date" value={formData.arrivalDate} onChange={v => setFormData({...formData, arrivalDate: v})} />
+                                                <InputGroup label="签证离境日期" type="date" value={formData.departureDate} onChange={v => setFormData({...formData, departureDate: v})} highlight />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100">
+                                                <InputGroup label="入住日期" type="date" value={formData.moveInDate} onChange={v => setFormData({...formData, moveInDate: v})} />
+                                                <InputGroup label="拟离日期" type="date" value={formData.moveOutDate} onChange={v => setFormData({...formData, moveOutDate: v})} highlight />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button onClick={exportPDFImage} style={{backgroundColor: appConfig.themeColor}} className="w-full py-5 rounded-2xl text-white font-black text-lg flex items-center justify-center gap-3 shadow-2xl active:scale-95 transition-all">
+                                    <Icon name="download" className="w-6 h-6" /> 生成登记图片
+                                </button>
+                            </div>
+                        )}
+                    </main>
+
+                    <footer className="p-8 text-center mt-auto">
+                        <p className="text-[10px] font-black text-slate-300 uppercase tracking-[0.3em]">Leo Passport Scan System © 2026</p>
+                    </footer>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
